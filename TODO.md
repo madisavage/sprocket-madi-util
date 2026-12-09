@@ -7,6 +7,12 @@
 
 ## Bug reports
 
+- [x] **B1. Can't go back to the era dropdown** — `madiUtil/EraYears.cs` (`Build`), `madiUtil/Main.cs` (`YearRows`)
+  - **Built (2026-12-04):** new madiUtil setting **Year dropdown** (Designer section, default on). Off: `Build` leaves the game's era options alone, so every other hook passes through. Takes effect the next time the designer opens, not mid-session.
+  - Today: a player turned off MadiLib's Historical availability expecting the era dropdown back; that setting only limits round types and guidance.
+  - Open questions: a WW1-era bug reported with it, depending on the player's era files; no details or log yet.
+  - Check: turn Year dropdown off, open the designer: the dropdown reads "Era" with era names, and picking one changes era. On again: years return.
+
 ## Features
 
 Line numbers in this section are as of commit `0290ced`; re-check them before editing. Nothing here was built or run, so verify each in game.

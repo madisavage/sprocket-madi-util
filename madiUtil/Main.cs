@@ -28,10 +28,13 @@ namespace MadiUtil
     public sealed class Plugin : BasePlugin
     {
         internal static BepInEx.Logging.ManualLogSource Logger = null!;
+        internal static BepInEx.Configuration.ConfigEntry<bool> YearRows = null!;
 
         public override void Load()
         {
             Logger = Log;
+            YearRows = Config.Bind("Designer", "Year dropdown", true,
+                "Lists every year of each era in the designer's era dropdown (renamed Year). Off: the game's own era dropdown. Takes effect the next time the designer opens.");
             EraYears.LastTech = EraYears.LatestTech(TechFiles.Folder);
             Logger.LogInfo($"Latest tech: {EraYears.LastTech:yyyy.MM.dd}; era dropdown years stop there.");
             Pressure.Eras = Pressure.Read(TechFiles.Folder);
@@ -39,6 +42,7 @@ namespace MadiUtil
             new Harmony("madi.madiutil").PatchAll();
             Keybinds.Register(this, "madiUtil", "Save vehicle", "Ctrl+S", SaveVehicle);
             SettingsTab.AddSection("madiUtil", "madiUtil", ui => ui.Bool(unlockEras));
+            SettingsTab.AddSection("madiUtil", "Designer", YearRows);
         }
 
         // The game's own setting, which its Settings screen doesn't show. Edits the

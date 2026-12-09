@@ -89,6 +89,9 @@ namespace MadiUtil
         {
             rows.Clear();
             selector = null;
+            // Year dropdown off: the game keeps its era list, and the other hooks pass through as nothing is Active
+            if (!Plugin.YearRows.Value)
+                return;
             Il2CppSystem.Collections.Generic.List<string>? shown = plugin.displayedOptions;
             DropDown? dropdown = plugin.dropdown;
             IVehicleEditorSourceConfigurations? loader = plugin.configLoader;
