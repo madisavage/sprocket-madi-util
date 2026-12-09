@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using BepInEx;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
@@ -35,10 +36,14 @@ namespace Composite
     public sealed class Plugin : BasePlugin
     {
         internal static ManualLogSource Logger = null!;
+        // The composite designer's saved layer lists; the designer reads and writes it, not the Settings tab
+        internal static ConfigEntry<string> Presets = null!;
 
         public override void Load()
         {
             Logger = Log;
+            Presets = Config.Bind("Designer", "Presets", "{}",
+                "Named layer lists saved from the composite designer, as JSON: {\"name\": [{\"kind\": \"plate\", \"material\": \"tech id\", \"mm\": 50}, ...]}.");
             new Harmony("madi.composite").PatchAll();
         }
     }
@@ -56,10 +61,10 @@ namespace Composite
         private static float thickness = 10f;
         private static float gap = 5f;
         private static float addons = 1f;
-        private static bool inward = true;
+        internal static bool inward = true;
         // Index into axisNames; 0 stacks along the face normals.
-        private static int axis = 2;
-        private static readonly string[] axisNames = { "Face normals", "X", "Y", "Z" };
+        internal static int axis = 2;
+        internal static readonly string[] axisNames = { "Face normals", "X", "Y", "Z" };
 
         private static FloatProperty? layersProperty, thicknessProperty, gapProperty, addonsProperty;
 
@@ -115,6 +120,7 @@ namespace Composite
                 "On: new plates go behind the faces. Off: they go out, the side the faces face.");
             var tooltip = new UITooltip("Stack selected faces", "Stacks copies of the selected faces behind them in new add-ons on this compartment, split as Add-ons says, so each can have its own material. The selected faces are left as they are. Undo removes them.");
             drawer.Button("Stack selected faces", onStack, ref tooltip);
+            Designer.DrawOpenButton(drawer, __instance);
         }
 
         /// <summary>Stacks copies of the selected faces of <paramref name="editor"/>'s mesh in a new add-on.</summary>
@@ -196,7 +202,8 @@ namespace Composite
         /// <paramref name="editor"/>'s compartment, at its origin so the mesh
         /// lines up, in vehicle-op group <paramref name="group"/>.
         /// </summary>
-        private static void AddAddon(PlateStructureEditor editor, MeshBlueprint plates, int group)
+        /// <returns>The new add-on's plate structure.</returns>
+        internal static PlateStructure AddAddon(PlateStructureEditor editor, MeshBlueprint plates, int group)
         {
             IVehicleOperationCreator ops = editor.Gateway.Editor.VehicleOperations;
             VehicleObject compartment = editor.Component.vehicleObject;
@@ -220,6 +227,7 @@ namespace Composite
             if (sharing > 1)
                 throw new InvalidOperationException("the new add-on shares its shape with other parts");
             Load(structure.Mesh.EditMesh, plates);
+            return structure;
         }
 
         private static IEnumerable<T> Each<T>(Il2CppSystem.Collections.Generic.IReadOnlyList<T> list)
@@ -290,7 +298,7 @@ namespace Composite
 
         // A corner's thicken edge is an edge leaving the corner along a
         // neighbouring face; saved vehicles use 0 where there is none.
-        private const ushort NoEdge = 0;
+        internal const ushort NoEdge = 0;
 
         /// <summary>
         /// <paramref name="source"/> with the faces in <paramref name="faces"/>
@@ -334,7 +342,7 @@ namespace Composite
             return mean / MathF.Max(usable.Min(n => Vector3.Dot(mean, n)), 0.25f);
         }
 
-        private static bool Usable(Vector3 v) =>
+        internal static bool Usable(Vector3 v) =>
             float.IsFinite(v.X)
             && float.IsFinite(v.Y)
             && float.IsFinite(v.Z)
@@ -424,9 +432,9 @@ namespace Composite
         }
 
         // Faces name their thicken edges by a ushort index, so a mesh holds at most this many edges
-        private const string TooManyPlates = "Too many plates for one mesh; use fewer layers or faces.";
+        internal const string TooManyPlates = "Too many plates for one mesh; use fewer layers or faces.";
 
-        private static (int, int) Key(int a, int b) => a < b ? (a, b) : (b, a);
+        internal static (int, int) Key(int a, int b) => a < b ? (a, b) : (b, a);
 
         /// <summary>
         /// A copy of <paramref name="face"/> at <paramref name="thickness"/> mm,

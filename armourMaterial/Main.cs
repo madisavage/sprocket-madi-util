@@ -22,17 +22,6 @@ using Sprocket.Vehicles.PlateStructures.Design.Generation;
 namespace ArmourMaterial
 {
     /// <summary>
-    /// An armour material: its tech ID (the file's <c>type</c>), display name,
-    /// invention date and properties. Hardness and spall are NaN when the file
-    /// leaves them out.
-    /// </summary>
-    internal sealed record Material(string Id, string Name, string Date, float Rha, float Hardness, float Spall, float Density, float Cost)
-    {
-        /// <summary>Protection per kilogram relative to RHA: rhaFactor over density, with steel's density as 1.</summary>
-        public float RhaPerKg => Rha * 7850f / Density;
-    }
-
-    /// <summary>
     /// BepInEx entry point. Puts a material dropdown in the plate structure
     /// editors in place of the game's "Use RHA" toggle, listing every armour material in the game's
     /// Technology folder.
@@ -42,7 +31,7 @@ namespace ArmourMaterial
     public sealed class Plugin : BasePlugin
     {
         internal static ManualLogSource Logger = null!;
-        internal static List<Material> Materials = new();
+        internal static IReadOnlyList<Material> Materials = Array.Empty<Material>();
         // The Sort by dropdown's choice, kept across sessions; not on the Settings tab, the dropdown sets it.
         internal static ConfigEntry<string> SortBy = null!;
 
@@ -50,51 +39,9 @@ namespace ArmourMaterial
         {
             Logger = Log;
             SortBy = Config.Bind("Dropdown", "Sort by", "Protection", "Material dropdown order, as picked in its Sort by dropdown.");
-            Materials = LoadMaterials(TechFiles.Folder);
+            Materials = MadiLib.Materials.All;
             Logger.LogInfo($"Found {Materials.Count} armour materials.");
             new Harmony("madi.armourmaterial").PatchAll();
-        }
-
-        /// <summary>
-        /// The tech files in <paramref name="directory"/> that are armour
-        /// materials. A material is a tech whose properties have
-        /// an <c>rhaFactor</c>; engines, cannons, transmissions and the like
-        /// don't.
-        /// </summary>
-        internal static List<Material> LoadMaterials(string directory)
-        {
-            var materials = new List<Material>();
-            foreach ((string path, JsonObject root) in TechFiles.Read(directory))
-            {
-                try
-                {
-                    JsonObject? properties = root["properties"] as JsonObject;
-                    if (properties == null)
-                        continue;
-                    // Not an armour material
-                    if (!properties.ContainsKey("rhaFactor"))
-                        continue;
-                    string name = Path.GetFileNameWithoutExtension(path);
-                    // "RolledHomogeneousArmour" -> "Rolled Homogeneous Armour"; names with spaces are already readable.
-                    if (!name.Contains(' '))
-                        name = Regex.Replace(name, "(?<=[a-z])(?=[A-Z])", " ");
-                    float Get(string key, float fallback)
-                    {
-                        JsonNode? value = properties[key];
-                        if (value == null)
-                            return fallback;
-                        return value.GetValue<float>();
-                    }
-                    materials.Add(new Material(TechFiles.Text(root["type"]) ?? throw new KeyNotFoundException("type"), name,
-                        TechFiles.Text(root["date"]) ?? "",
-                        Get("rhaFactor", 1f), Get("hardness", float.NaN), Get("spallFactor", float.NaN), Get("density", 7850f), Get("costMultiplier", 1f)));
-                }
-                catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException or FormatException)
-                {
-                    Logger.LogWarning($"Skipping {Path.GetFileName(path)}: {e.Message}");
-                }
-            }
-            return materials;
         }
     }
 

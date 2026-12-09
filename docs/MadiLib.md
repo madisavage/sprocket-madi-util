@@ -145,6 +145,47 @@ var diameter = new FloatProperty("Diameter", (Func<float>)(() => d), (Action<flo
 }));
 ```
 
+## Window
+
+A floating window in the game's own panel style, for a tool too big for an editor panel section. It has a title bar to drag it by and draws its contents with the same `IGUIElementDrawer` calls as an editor panel.
+
+```csharp
+var window = new Window("Composite designer", 440f, 720f, drawer =>
+{
+    drawer.Header("Layers");
+    foreach (Row row in rows)
+        drawer.Float(row.Depth);
+    drawer.Button("Add layer", onAdd, ref addTip);
+});
+window.Open();
+```
+
+- `Open()` shows it in the middle of the screen, or draws it again if already open. The × on its title bar hides it, and `Open()` brings it back where it was. `Close()` removes it; `IsOpen` says whether it's on screen. A scene change destroys it.
+- `Redraw()` draws the contents again on the next frame. Call it after a change that adds or removes controls, even from a control's own callback. For a value that only changes text, use `Readout` and `Refresh` instead, so a slider drag isn't cut off.
+- The draw function runs on every redraw, so cache the properties and callbacks it draws, as for editor panels. If it throws, the window keeps what was drawn before the error and the error is logged once.
+
+## Picture
+
+A picture drawn from pixels, shown beside a `Window`, such as a diagram of what a tool will build. `Set` replaces its pixels (`Color32[width * height]`, rows from the top) and updates it on screen without redrawing the window; `ShowBeside(window)` puts it outside the window's right edge, level with its top, at its pixel size. It moves and hides with the window. Call it from the window's draw function.
+
+```csharp
+var picture = new Picture(400, 180);
+picture.Set(pixels);
+picture.ShowBeside(window);
+```
+
+It's its own UI image, not one of the game's pooled panel widgets: changing a pooled widget's size or icon leaks into whatever control the game hands it to next.
+
+## Materials
+
+The armour materials in the game's Technology folder: any tech file whose `properties` has an `rhaFactor`. `Materials.All` reads them on first use. Each `Material` has its tech `Id` (what a structure blueprint's `armourTechID` stores), a readable `Name`, `Date`, `Rha`, `Hardness` and `Spall` (NaN when the file has none), `Density`, `Cost` and `RhaPerKg`. Which ones a vehicle can use depends on its era:
+
+```csharp
+bool invented = editor.GetTech(material.Id)?.GetFloat("rhaFactor", -1f) >= 0f;
+```
+
+`Materials.Load(folder)` reads another folder.
+
 ## ObjectCache\<T\>
 
 One value per game object, such as the properties a panel draws for each blueprint. Panels rebuild often, so cache what you draw: a cached property keeps its callbacks alive and its state between redraws.

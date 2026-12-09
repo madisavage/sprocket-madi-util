@@ -34,7 +34,7 @@ Adds a **MadiLib** tab to the game's Settings screen, shown once any plugin uses
 
 **Profile** (default off; `[Debug]` in the same file) logs, every 5 seconds, the frame rate and how long each plugin's per-frame hooks took (milliseconds per second and per frame, calls per second), slowest first, to `BepInEx/LogOutput.log`. Turn it on and send the log with a performance report.
 
-For plugin authors: `MadiLib.dll` has keybinds, Settings tab sections, HUD panels, the player's vehicle, editor panel controls (collapsible sections, dropdowns, live readouts), a per-object cache and `Profile.Measure` to time your own hooks in the Profile log. See the [API reference](docs/MadiLib.md); the same docs ship as `MadiLib.xml` for your editor.
+For plugin authors: `MadiLib.dll` has keybinds, Settings tab sections, HUD panels, the player's vehicle, editor panel controls (collapsible sections, dropdowns, live readouts), floating windows, pictures, the armour materials list, a per-object cache and `Profile.Measure` to time your own hooks in the Profile log. See the [API reference](docs/MadiLib.md); the same docs ship as `MadiLib.xml` for your editor.
 
 ## madiUtil
 
@@ -307,6 +307,32 @@ Pseudo-composite armour: a stack of thin plates. In a freeform compartment's edi
 - **Stack selected faces**: stacks copies of the selected faces (and their mirrors, with mirror on) in new add-ons on the compartment (see **Add-ons**), so each can have a material of its own (see armourMaterial). The selected faces are left as they are. One undo removes them all.
 
 Copies of adjacent faces share corners, so a selected surface stacks as connected surfaces. Settings reset each session.
+
+### Composite designer
+
+The **Composite designer** button at the end of the Composite section opens a window to plan a whole stack layer by layer, nearest the face first, such as 50 mm Steel, 100 mm Textolite, 25 mm Steel, 50 mm air, 5 mm Kevlar. Drag the window by its title bar. **Build stack** builds the list behind the selected faces of the compartment open in the freeform editor.
+
+Each layer has a header showing what it is (click it to fold the layer away) and these settings:
+
+- **Kind**: **Plate** (a copy of the selected faces), **Air** (a gap), **Chevron** or **Blinds** (below).
+- **Material**: any armour material the vehicle's era has invented (see armourMaterial). Air has none.
+- **Depth**: how much of the stack the layer takes, 1 to 2000 mm. For a plate, its thickness; for air, the gap.
+- **Move up**, **Move down**, **Remove**. **Add layer** adds a copy of the last layer at the back.
+
+The two shaped layers are built on each selected face separately, square to the face:
+
+- **Chevron**: two plates meeting in a ridge on the threat side, along the **Fold line** through the face's middle, running back to the face's edges at the layer's full depth. Their angle follows from the face's size and the depth. **Plate thickness**: 1 to 500 mm (default 10), thinner than the depth.
+- **Blinds**: a row of steeply tilted strips side by side, each crossing the layer's depth, clipped to the face's outline. **Plate thickness** as above; **Angle**: tilt from the face about the fold line, 5 to 85° (default 60); **Spacing**: distance between strips along the face, in mm (default 40). **Gap** shows the clear space between neighbouring blinds, square to them (Spacing × sin Angle − Plate thickness), or how much they overlap.
+
+At the top: **Axis** and **Stack inward**, shared with the Composite section, and **Fold line**: the world axis chevron ridges run along and blinds tilt about (**Side to side (X)**, default, tilts strips up and down on a front plate; **Up and down (Y)**; **Front to back (Z)**).
+
+Under the list: the total **Depth**, how many **Add-ons** the build makes, and **Along the normal**: the material, RHA equivalent and mass per m² a shot square to the face meets (chevrons not counted). To the right of the window, a cross-section picture of the stack, updated as you edit: the threat on the left, the face as a white line, each material in its own colour, with a legend under the totals (grey: no material picked). Chevrons are drawn for a face as wide as the picture, so on real faces their angle differs.
+
+Building makes one add-on per plate layer and one per chevron or blinds layer, each with its material set, so one undo removes them all. Touching plates of the same material, with no air between, become one plate of their summed thickness: 50 mm Steel then 30 mm Steel builds one 80 mm plate. A layer with a problem (no material, plates thicker than the layer) shows `(!)` in its header and stops the build with a message.
+
+**Presets**: type a **Name** and **Save preset** to keep the list; pick one under **Load** to bring it back, or **Delete preset**. Presets live in `BepInEx/config/madi.composite.cfg`, by material ID; a preset naming a material the game doesn't have loads that layer with no material and a note in the log. The list itself lasts the session.
+
+The add-ons are ordinary add-on structures with the game's own material field set, so the vehicle loads the same without the mod.
 
 ## stabilizer
 
