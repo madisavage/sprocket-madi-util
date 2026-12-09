@@ -263,6 +263,22 @@ var end = Trajectory.Fly(Vector3.Zero, new Vector3(0f, 0f, 800f), 1000f, 60f, gr
 float drop = end.Crossed ? end.Position.Y : float.NaN;
 ```
 
+## Surface
+
+A triangle mesh to walk across, for placing things that follow a curved hull (no game types). Build it from a mesh's points and triangles, or `Surface.FromPolygons(points, polygons)` for a plate mesh's faces, in the mesh's own space. `Anchor(point, forward)` is the nearest place on the surface as a `SurfaceFrame` (point, normal turned toward `point`, `forward` laid flat on the surface). `Walk(frame, distance, step)` walks `distance` along the surface in steps of `step`, bending round curves and over folds, and returns where it ends, or null where the surface ends. `SurfaceFrame.Turn(from, to)` is the rotation between two frames, to turn a part placed at one so it sits the same way at the other. `Surface.Along(direction, normal)` lays a direction flat on a surface. Normals follow the mesh's winding, so the mesh's faces must all be wound the same way.
+
+```csharp
+var surface = Surface.FromPolygons(points, faces);
+SurfaceFrame start = surface.Anchor(tileCentre, Vector3.UnitX) ?? throw new InvalidOperationException("no surface");
+// 120 mm round the turret, in 5 mm steps
+SurfaceFrame? next = surface.Walk(start, 0.12f, 0.005f);
+if (next != null)
+{
+    Quaternion turn = SurfaceFrame.Turn(start, next.Value);
+    Vector3 copyCentre = next.Value.Point + Vector3.Transform(tileCentre - start.Point, turn);
+}
+```
+
 ## Native
 
 Reading game structs at their native offsets, for structs Il2CppInterop wraps as classes (its arrays of them read garbage) and fields it can't reach. Offsets are looked up by name at runtime.

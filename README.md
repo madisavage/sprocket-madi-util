@@ -64,6 +64,9 @@ The designer's era dropdown (renamed **Year**) lists every year of each era ("19
 ### Save keybind
 **Save vehicle** (default Ctrl+S) saves the vehicle open in the designer, the same as its save button. Rebind it on the MadiLib tab.
 
+### Repeat
+**Repeat window** (default Ctrl+Shift+R, rebind it on the MadiLib tab) opens a window in the designer that copies the selected parts into a row or grid, such as a rack of rocket tubes or a wall of armour tiles. Pick the direction of each of the two axes from the first selected part's own right, up or forward, a **Count** (1–50, the originals included; 1 on the second axis makes a single row) and a **Spacing** centre to centre (mm). **Kind** is **Instance** (default), copies linked as the game's instanced parts are, or **Copy**, independent parts. **Repeat** adds them all as one undo step; to fit a big grid, it raises the designer's undo history limit for the rest of the session. The copies are ordinary parts, so the vehicle loads the same without madiUtil. **Follow surface** (off by default) bends the grid round the plates the parts sit on, such as a rounded turret: spacing is measured along the surface, each copy is turned to sit on it the way the original does, at the original's height above it, and rows go up the second axis first, then along the first. Rows wrap over sharp edges too. Copies past the end of the plates are left out, and the window says how many. Parts that don't sit on a hull, turret or add-on can't follow a surface.
+
 ### Unlock scenario eras
 **Unlock scenario eras** on the MadiLib tab toggles the `UnlockScenarioEras` setting, which was removed from the cheats menu. On, scenarios accept vehicles from any era. 
 

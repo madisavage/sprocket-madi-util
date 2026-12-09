@@ -41,6 +41,7 @@ namespace MadiUtil
             Logger.LogInfo($"Cannon pressures: {string.Join(", ", Pressure.Eras.Select(e => $"{e.Date:yyyy}: {e.Pressure}"))}");
             new Harmony("madi.madiutil").PatchAll();
             Keybinds.Register(this, "madiUtil", "Save vehicle", "Ctrl+S", SaveVehicle);
+            Keybinds.Register(this, "madiUtil", "Repeat window", "Ctrl+Shift+R", Repeat.Toggle);
             SettingsTab.AddSection("madiUtil", "madiUtil", ui => ui.Bool(unlockEras));
             SettingsTab.AddSection("madiUtil", "Designer", YearRows);
         }
