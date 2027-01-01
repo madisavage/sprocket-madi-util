@@ -27,12 +27,12 @@
     "dependencies": [
         {
             "id": "madisavage.madi-lib",
-            "version": ">=26.11.15",
+            "version": ">=27.01.01",
             "when": "*"
         },
         {
             "id": "madisavage.rounds",
-            "version": ">=26.11.15",
+            "version": ">=27.01.01",
             "when": "*"
         }
     ],
