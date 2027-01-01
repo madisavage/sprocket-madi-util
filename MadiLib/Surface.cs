@@ -152,6 +152,8 @@ namespace MadiLib
             float side = 1f;
             if (Vector3.Dot(wound, normal) < 0f)
                 side = -1f;
+            // How far past an edge still counts as on it: rounding only
+            float slip = 0.01f * step;
             float walked = 0f;
             while (walked < distance - 1e-6f)
             {
@@ -164,7 +166,7 @@ namespace MadiLib
                     return null;
                 float length = Vector3.Distance(at, point);
                 // Stuck at an edge: try over it, bending down the way an outside fold goes
-                if (length < 0.25f * h)
+                if (length < 0.25f * h || Beside(target, at, next) > slip)
                 {
                     target = point + forward * h - normal * h;
                     if (!Nearest(target, out at, out next))
@@ -173,6 +175,9 @@ namespace MadiLib
                 }
                 // Still stuck: an open edge, the surface ends here
                 if (length < 0.25f * h)
+                    return null;
+                // Off the side of a slanted open edge: without this the walk slides along the edge
+                if (Beside(target, at, next) > slip)
                     return null;
                 next *= side;
                 // The nearest surface is somewhere else entirely
@@ -202,6 +207,13 @@ namespace MadiLib
             return Vector3.Normalize(flat);
         }
 
+        // How far 'point' lies to the side of 'at', its nearest point on a triangle with this normal: 0 when straight above it, more past an edge
+        private static float Beside(Vector3 point, Vector3 at, Vector3 normal)
+        {
+            Vector3 off = point - at;
+            return (off - normal * Vector3.Dot(off, normal)).Length();
+        }
+
         // The smallest rotation taking unit vector 'from' to unit vector 'to'; none if they're opposite
         private static Quaternion FromTo(Vector3 from, Vector3 to)
         {
@@ -220,7 +232,7 @@ namespace MadiLib
             float best = float.MaxValue;
             for (int i = 0; i < a.Length; i++)
             {
-                Vector3 candidate = OnTriangle(point, a[i], b[i], c[i]);
+                Vector3 candidate = OnTriangle(point, a[i], b[i], c[i], normals[i]);
                 float distance = Vector3.DistanceSquared(point, candidate);
                 if (distance < best)
                 {
@@ -233,7 +245,7 @@ namespace MadiLib
         }
 
         // Closest point on a triangle (Ericson, Real-Time Collision Detection, 5.1.5)
-        private static Vector3 OnTriangle(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
+        private static Vector3 OnTriangle(Vector3 p, Vector3 a, Vector3 b, Vector3 c, Vector3 normal)
         {
             Vector3 ab = b - a;
             Vector3 ac = c - a;
@@ -267,10 +279,8 @@ namespace MadiLib
             if (va <= 0f && d4 - d3 >= 0f && d5 - d6 >= 0f)
                 return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
 
-            float denominator = 1f / (va + vb + vc);
-            float v = vb * denominator;
-            float w = vc * denominator;
-            return a + ab * v + ac * w;
+            // Over the inside: straight down onto the plane. Weighing the corners instead is millimetres off sideways on long thin triangles
+            return p - normal * Vector3.Dot(ap, normal);
         }
     }
 }

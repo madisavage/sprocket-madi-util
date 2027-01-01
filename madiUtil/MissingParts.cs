@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using HarmonyLib;
+using Sprocket.VehicleDesigner;
 using Sprocket.Vehicles;
 using Sprocket.Vehicles.PartImporting;
 using Sprocket.Vehicles.Serialization;
@@ -156,6 +157,29 @@ namespace MadiUtil
             __result = __instance.DeserializeJSON(stripped);
             // Loaded here without the missing parts; the game's load would fail on them
             return false;
+        }
+
+        /// <summary>
+        /// Forgets the designer's last vehicle if its file was deleted, so the designer opens empty.
+        /// The game handles this by catching its load's error, but an error can't pass through the hook
+        /// on <see cref="Load"/>: the game gets no vehicle instead, and hangs on the loading screen.
+        /// </summary>
+        [HarmonyPrefix, HarmonyPatch(typeof(VehicleDesignerCore), nameof(VehicleDesignerCore.TryLoadLastSavedVehicle))]
+        private static void ForgetDeleted()
+        {
+            try
+            {
+                if (!LastSavedVehicleBlueprint.TryGet(out string path))
+                    return;
+                if (File.Exists(path))
+                    return;
+                LastSavedVehicleBlueprint.Clear();
+                Plugin.Logger.LogInfo($"The last vehicle's file is gone, so the designer opens empty: {path}");
+            }
+            catch (Exception e)
+            {
+                Plugin.Logger.LogError($"Couldn't check the designer's last vehicle, the game opens it: {e.Message}");
+            }
         }
     }
 }

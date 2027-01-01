@@ -11,11 +11,14 @@ using Properties;
 using Sprocket.MeshEditing;
 using Sprocket.PlateMesh;
 using Sprocket.UI;
+using Sprocket.VehicleDesigner;
+using Sprocket.Vehicles;
 using Sprocket.Vehicles.PlateStructures;
 using Sprocket.Vehicles.PlateStructures.Design;
 using Color = UnityCoreModule::UnityEngine.Color;
 using Color32 = UnityCoreModule::UnityEngine.Color32;
 using UnityAction = UnityCoreModule::UnityEngine.Events.UnityAction;
+using Quaternion = System.Numerics.Quaternion;
 using Vector3 = System.Numerics.Vector3;
 
 namespace Composite
@@ -57,7 +60,26 @@ namespace Composite
         private static int fold = 0;
         private static readonly string[] foldNames = { "Side to side (X)", "Up and down (Y)", "Front to back (Z)" };
 
-        private static UnityAction? onOpen, onAdd, onBuild, onSave, onDelete, onClose;
+        private static UnityAction? onOpen, onAdd, onAddEra, onBuild, onBuildTiles, onSave, onDelete, onClose;
+        // The tile builder's tile, mm
+        private static float tileWidth = 250f;
+        private static float tileHeight = 130f;
+        // Between neighbouring tiles, mm
+        private static float tileGap = 10f;
+        // Rows at one height with level tops, rather than along the straightest line over the surface
+        private static bool tileLevel = true;
+        // Tiles in pairs meeting at a ridge, and how far each leans back from the surface, degrees
+        private static bool tileChevrons = false;
+        private static float tileUpper = 60f;
+        private static float tileLower = 60f;
+        private static FloatProperty? tileUpperProperty, tileLowerProperty;
+        private static FloatProperty? tileWidthProperty, tileHeightProperty, tileGapProperty;
+        // What the last Build tiles did, shown under its button
+        private static string tileStatus = "";
+        // ERA explosives, as the rounds plugin knows them: a material file with "era" in its properties
+        private static readonly Dictionary<(float Spall, float Rha, float Density), (string Name, float Value)> explosives = TechFiles.Flagged(TechFiles.Folder, "era");
+        // The game's rolled homogeneous armour, for the flyer plates
+        private const string Steel = "rha";
         private static StringProperty? presetName;
         private static string presetText = "";
         private static string? preset;
@@ -136,6 +158,13 @@ namespace Composite
             });
             var addTip = new UITooltip("Add layer", "Adds a layer at the back of the list, a copy of the last one.");
             drawer.Button("Add layer", onAdd, ref addTip);
+            onAddEra ??= Callback(() =>
+            {
+                if (editor != null)
+                    AddEraTile(editor);
+            });
+            var eraTip = new UITooltip("Add ERA tile", "Adds an explosive reactive armour tile at the back of the list: a 2 mm air gap (a plate laid straight on hull of its own material merges with it, and can't fly), 4 mm steel, 15 mm of the newest ERA explosive the vehicle's year has, and 4 mm steel. Thicker plates and more explosive make a stronger tile; a 15 mm front plate bites on long rods. Each is an ordinary layer to change after.");
+            drawer.Button("Add ERA tile", onAddEra, ref eraTip);
 
             drawer.Header("Stack");
             summary ??= new[]
@@ -156,10 +185,12 @@ namespace Composite
             onBuild ??= Callback(() =>
             {
                 if (editor != null)
-                    Build(editor);
+                    Build(editor, false);
             });
             var buildTip = new UITooltip("Build stack", "Builds the list behind the selected faces of this compartment, each plate layer in its own add-on with its material set. The selected faces are left as they are. One undo removes it all.");
             drawer.Button("Build stack", onBuild, ref buildTip);
+
+            DrawTiles(drawer);
 
             DrawPresets(drawer);
             onClose ??= Callback(() => window?.Close());
@@ -399,6 +430,34 @@ namespace Composite
             return $"{Mm(thickness)}, {Mm(rha)} RHA, {mass.ToString("0", CultureInfo.InvariantCulture)} kg/m²";
         }
 
+        /// <summary>Adds an ERA tile's layers to the end of the list: air, steel, the newest explosive available, steel.</summary>
+        private static void AddEraTile(PlateStructureEditor current)
+        {
+            List<Material> available = Available(current);
+            Material? explosive = null;
+            foreach (Material material in available)
+            {
+                if (!explosives.ContainsKey((material.Spall, material.Rha, material.Density)))
+                    continue;
+                // Dates are yyyy.MM.dd, so text order is date order
+                if (explosive == null || string.CompareOrdinal(material.Date, explosive.Date) > 0)
+                    explosive = material;
+            }
+            if (explosive == null)
+            {
+                current.operations.NotifyError("No ERA explosive in this vehicle's year (the era expansion has them from 1982).");
+                return;
+            }
+            string? steel = null;
+            if (available.Any(m => m.Id == Steel))
+                steel = Steel;
+            AddRow(new Layer { Kind = LayerKind.Air, Depth = 2f });
+            AddRow(new Layer { Kind = LayerKind.Plate, Material = steel, Depth = 4f });
+            AddRow(new Layer { Kind = LayerKind.Plate, Material = explosive.Id, Depth = 15f });
+            AddRow(new Layer { Kind = LayerKind.Plate, Material = steel, Depth = 4f });
+            window?.Redraw();
+        }
+
         /// <summary>The armour materials <paramref name="current"/>'s vehicle era has invented, by name.</summary>
         private static List<Material> Available(PlateStructureEditor current)
         {
@@ -410,6 +469,55 @@ namespace Composite
                     available.Add(material);
             }
             return available.OrderBy(m => m.Name).ToList();
+        }
+
+        // Walking step for laying tiles out on the faces, metres
+        private const float TileStep = 0.005f;
+        // Frames to wait for the game to apply the first tile's mesh before copying it
+        private const int TileWait = 5;
+
+        private static void DrawTiles(IGUIElementDrawer drawer)
+        {
+            drawer.Header("Tiles");
+            tileWidthProperty ??= new FloatProperty("Tile width", (Func<float>)(() => tileWidth), (Action<float>)(value => tileWidth = value),
+                "Width of one tile in mm, along the fold line laid on the faces.")
+            { Min = 10f, Max = 5000f, SoftMin = 10f, SoftMax = 1000f, UseSoftLimits = true, Step = 1f };
+            tileHeightProperty ??= new FloatProperty("Tile height", (Func<float>)(() => tileHeight), (Action<float>)(value => tileHeight = value),
+                "Height of one tile in mm, across the fold line.")
+            { Min = 10f, Max = 5000f, SoftMin = 10f, SoftMax = 1000f, UseSoftLimits = true, Step = 1f };
+            tileGapProperty ??= new FloatProperty("Gap", (Func<float>)(() => tileGap), (Action<float>)(value => tileGap = value),
+                "Space between neighbouring tiles in mm, measured along the surface.")
+            { Min = 0f, Max = 1000f, SoftMin = 0f, SoftMax = 100f, UseSoftLimits = true, Step = 1f };
+            drawer.Float(tileWidthProperty);
+            drawer.Float(tileHeightProperty);
+            drawer.Float(tileGapProperty);
+            drawer.ToggleField("Level rows", tileLevel, (Action<bool>)(value => tileLevel = value),
+                "On: each row stays at one height and tile tops stay level as the plate curves; the space between neighbours widens toward one end, the gap at its narrowest. Width runs level, whatever the fold line. Off: rows take the straightest line over the surface, with even gaps, and dip on a tapered turret. No effect on faces lying nearly flat.");
+            drawer.ToggleField("Chevrons", tileChevrons, (Action<bool>)(value =>
+            {
+                tileChevrons = value;
+                window?.Redraw();
+            }), "On: tiles go in pairs that meet at a ridge pointing away from the plate, one leaning up and one down, as on Soviet turret cheeks. Always built outward, whatever Stack inward says.");
+            if (tileChevrons)
+            {
+                tileUpperProperty ??= new FloatProperty("Upper angle", (Func<float>)(() => tileUpper), (Action<float>)(value => tileUpper = value),
+                    "How far the upper tile leans back from the plate, in degrees. Higher makes a sharper wedge that stands out further.")
+                { Min = 0f, Max = 80f, SoftMin = 0f, SoftMax = 80f, UseSoftLimits = true, Step = 1f };
+                tileLowerProperty ??= new FloatProperty("Lower angle", (Func<float>)(() => tileLower), (Action<float>)(value => tileLower = value),
+                    "How far the lower tile leans back from the plate, in degrees. On a sloped plate, make it larger than the upper angle to keep the wedge pointing forward.")
+                { Min = 0f, Max = 80f, SoftMin = 0f, SoftMax = 80f, UseSoftLimits = true, Step = 1f };
+                drawer.Float(tileUpperProperty);
+                drawer.Float(tileLowerProperty);
+            }
+            onBuildTiles ??= Callback(() =>
+            {
+                if (editor != null)
+                    Build(editor, true);
+            });
+            var tilesTip = new UITooltip("Build tiles", "Covers the selected faces with as many whole tiles of this size as fit, the gap apart, each built as the list: rows from the faces' middle up and down along the surface, tiles left and right along each row, width along the fold line. Tiles that would cross the selection's edge or overlap another are left out. The tiles are instances of one, so one undo removes them all.");
+            drawer.Button("Build tiles", onBuildTiles, ref tilesTip);
+            if (tileStatus.Length > 0)
+                drawer.InfoField(tileStatus, 2);
         }
 
         private static void DrawPresets(IGUIElementDrawer drawer)
@@ -491,8 +599,8 @@ namespace Composite
             window?.Redraw();
         }
 
-        /// <summary>Builds the list behind <paramref name="current"/>'s selected faces, one add-on per plate layer, as one undoable edit.</summary>
-        private static void Build(FreeformPlateStructureEditor current)
+        /// <summary>Builds the list behind <paramref name="current"/>'s selected faces, one add-on per plate layer, as one undoable edit; with <paramref name="tiles"/>, as separate tiles covering them.</summary>
+        private static void Build(FreeformPlateStructureEditor current, bool tiles)
         {
             PlateStructureEditOperations operations = current.operations;
             for (int i = 0; i < rows.Count; i++)
@@ -518,6 +626,8 @@ namespace Composite
             }
 
             var built = new List<(MeshBlueprint Mesh, string Material)>();
+            // Where every tile goes, the one built first; empty unless building tiles
+            var tilePlaces = new List<SurfaceFrame>();
             try
             {
                 MeshBlueprint before;
@@ -526,6 +636,30 @@ namespace Composite
                 if (selection == null)
                     return;
                 bool inward = FreeformEditGuiPatch.inward;
+                if (tiles)
+                {
+                    // What each place takes up along its height: a tile, or a chevron of two
+                    float placeHeight = tileHeight;
+                    float depth = plan.Max(p => p.Start + p.Layer.Depth);
+                    if (tileChevrons)
+                    {
+                        (float above, float below) = Shapes.ChevronReach(tileHeight, depth, tileUpper, tileLower);
+                        placeHeight = above + below;
+                        // Inward, the two tiles would run into each other behind the ridge
+                        inward = false;
+                        selection.Sign = 1f;
+                    }
+                    (Surface surface, SurfaceFrame centre) = Shapes.TileFrame(selection);
+                    Vector3? up = null;
+                    if (tileLevel)
+                        up = ToMesh(current, 1, "Up doesn't map into this compartment's mesh; turn Level rows off.");
+                    tilePlaces = Shapes.Fill(surface, centre, tileWidth, placeHeight, tileGap, TileStep, up);
+                    if (tilePlaces.Count == 0)
+                        throw new InvalidOperationException($"No whole {Mm(tileWidth)} by {Mm(MathF.Round(placeHeight))} {(tileChevrons ? "chevron" : "tile")} fits on the selected faces; select more of the plate or make the tile smaller.");
+                    if (tileChevrons)
+                        tilePlaces = Shapes.Chevrons(tilePlaces, tileHeight, depth, tileUpper, tileLower);
+                    selection = Shapes.TileAt(selection, tilePlaces[0], tileWidth, tileHeight, before.vertexPositions.Length / 3);
+                }
                 // Inward, the stack starts behind the faces' own thickness; outward, at their surface
                 float origin = 0f;
                 if (inward)
@@ -547,12 +681,49 @@ namespace Composite
             {
                 // One group, so one undo removes every add-on
                 int group = current.Gateway.Editor.VehicleOperations.GetNewGroupID();
+                var parts = new List<VehicleObject>();
                 foreach ((MeshBlueprint mesh, string material) in built)
                 {
                     PlateStructure structure = FreeformEditGuiPatch.AddAddon(current, mesh, group);
                     // A new add-on: undo removes it whole, so its material needs no undo step of its own
                     structure.Blueprint.armourTechID = material;
                     structure.SetArmourMaterial(material);
+                    parts.Add(structure.vehicleObject);
+                }
+                if (tilePlaces.Count > 0)
+                {
+                    VehicleEditor? vehicleEditor = current.Gateway.Editor.TryCast<VehicleEditor>();
+                    if (vehicleEditor == null)
+                    {
+                        operations.NotifyError("Built one tile, but couldn't reach the designer to copy it.");
+                        return;
+                    }
+                    // The rest are the first moved rigidly along the surface: its height and turn on the plate carry over
+                    var placements = new List<(Quaternion Turn, Vector3 Shift)>();
+                    for (int k = 1; k < tilePlaces.Count; k++)
+                    {
+                        Quaternion turn = SurfaceFrame.Turn(tilePlaces[0], tilePlaces[k]);
+                        placements.Add((turn, tilePlaces[k].Point - Vector3.Transform(tilePlaces[0].Point, turn)));
+                    }
+                    int count = tilePlaces.Count;
+                    PlateStructureEditOperations later = operations;
+                    // The game applies the first tile's new mesh a frame or more after it's loaded; copied any sooner, the
+                    // copies get the add-on's default shape, a copy of the hull. Same undo group, so one undo still removes all
+                    Frames.Later(TileWait, () =>
+                    {
+                        try
+                        {
+                            Repeater.Place(vehicleEditor, parts, placements, group, true);
+                            tileStatus = $"Built {count} tiles of {Mm(tileWidth)} by {Mm(tileHeight)}, {Mm(tileGap)} apart.";
+                            Plugin.Logger.LogInfo($"Tile builder: {tileStatus}");
+                        }
+                        catch (Exception e)
+                        {
+                            Plugin.Logger.LogError($"Couldn't copy the tile: {e}");
+                            later.NotifyError("Built one tile, but couldn't copy it; see the BepInEx log. Undo removes it.");
+                        }
+                        window?.Redraw();
+                    });
                 }
             }
             catch (Exception e)

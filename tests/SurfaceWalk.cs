@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using MadiLib;
-using MadiUtil;
 using Xunit;
 
 namespace Tests

@@ -49,6 +49,7 @@ namespace Subcaliber
         internal static ConfigEntry<float> TargetHardness = null!;
         internal static ConfigEntry<float> SpallMultiplier = null!;
         internal static ConfigEntry<float> NeraShare = null!;
+        internal static ConfigEntry<float> EraShare = null!;
         internal static ConfigEntry<bool> LogNera = null!;
 
         /// <summary>Lanz-Odermatt coefficients per penetrator material, by material name.</summary>
@@ -72,7 +73,11 @@ namespace Subcaliber
                 "Share of a NERA element's effect on a HEAT jet that a long rod takes, as its bulging plates knock the rod off line: 0.2 loses a fifth of the mm a jet would. 0 ignores NERA.",
                 new AcceptableValueRange<float>(0f, 1f), new Step(0.05f)));
             NeraShare.SettingChanged += (_, _) => Impacts.Resimulate();
-            LogNera = config.Bind("Long rod", "Log NERA", false, "Logs each NERA element a long rod goes through and the penetration it takes, to BepInEx/LogOutput.log.");
+            EraShare = config.Bind("Long rod", "ERA share", 0.3f, new ConfigDescription(
+                "Most of a long rod's penetration an ERA tile can take, as its front flyer plate strikes the rod side-on. Thin flyer plates (under 15 mm) and fast rods take less. 0 ignores ERA.",
+                new AcceptableValueRange<float>(0f, 1f), new Step(0.05f)));
+            EraShare.SettingChanged += (_, _) => Impacts.Resimulate();
+            LogNera = config.Bind("Long rod", "Log NERA", false, "Logs each NERA element and ERA tile a long rod goes through and the penetration it takes, to BepInEx/LogOutput.log.");
             Impacts.FragmentSimulating += RodNera.Simulating;
             Impacts.HitEnded += RodNera.End;
 
@@ -178,7 +183,9 @@ namespace Subcaliber
 
         internal static void Start(ushort penetratorConstant)
         {
-            active = LongRod.NeraShare.Value > 0f && Nera.Materials.Count > 0;
+            bool nera = LongRod.NeraShare.Value > 0f && Nera.Materials.Count > 0;
+            bool era = LongRod.EraShare.Value > 0f && Era.Materials.Count > 0;
+            active = nera || era;
             k = penetratorConstant;
         }
 
@@ -191,16 +198,35 @@ namespace Subcaliber
             try
             {
                 IntPtr simulation = __0.Pointer;
+                // The rod itself leaving a plate: into a gap, or straight into the next plate
                 FragmentInfo gap = Fragments.Get(simulation, __1);
-                // The rod itself, leaving a plate
-                if (!gap.IsJet || gap.Parent < 0 || (gap.Flags & PenetrationFragmentFlag.InMaterial) != 0)
+                if (!gap.IsJet || gap.Parent < 0)
                     return;
                 FragmentInfo plate = Fragments.Get(simulation, gap.Parent);
                 if ((plate.Flags & PenetrationFragmentFlag.InMaterial) == 0)
                     return;
-                float loss = LongRod.NeraShare.Value * Nera.Loss(__0, gap.Parent, Nera.Ahead(__0, __1), LongRod.LogNera.Value ? line => LongRod.Log("Long rod " + line) : null);
+                Action<string>? log = null;
+                if (LongRod.LogNera.Value)
+                    log = line => LongRod.Log("Long rod " + line);
+                // NERA needs a gap behind to bulge into
+                float loss = 0f;
+                if ((gap.Flags & PenetrationFragmentFlag.InMaterial) == 0)
+                    loss = LongRod.NeraShare.Value * Nera.Loss(__0, gap.Parent, Plates.Ahead(__0, __1), log);
                 float penetration = gap.Penetration(k);
-                if (loss <= 0f || penetration <= 0f)
+                if (penetration <= 0f)
+                    return;
+                // An ERA tile the rod leaves takes its share of what NERA left
+                if (LongRod.EraShare.Value > 0f)
+                {
+                    EraTile? tile = Era.React(__0, gap.Parent, __1, penetration - loss, log);
+                    if (tile != null)
+                    {
+                        float cut = LongRod.EraShare.Value * EraModel.RodCut(tile.Value, gap.Speed);
+                        loss += Math.Max(penetration - loss, 0f) * cut;
+                        log?.Invoke($"Long rod #{__1}: ERA tile takes {cut:P0} at {gap.Speed:0} m/s");
+                    }
+                }
+                if (loss <= 0f)
                     return;
                 float left = penetration - loss;
                 if (left <= 0f)
@@ -208,11 +234,11 @@ namespace Subcaliber
                 else
                     FragmentArray.SetMass(simulation, __1, gap.Mass * MathF.Pow(left / penetration, 1f / 0.715f));
                 if (LongRod.LogNera.Value)
-                    LongRod.Log($"Long rod #{__1}: {penetration:0} mm, NERA takes {loss:0} mm -> {Math.Max(left, 0f):0} mm");
+                    LongRod.Log($"Long rod #{__1}: {penetration:0} mm, NERA and ERA take {loss:0} mm -> {Math.Max(left, 0f):0} mm");
             }
             catch (Exception e)
             {
-                LongRod.Log($"Couldn't apply NERA to the long rod, the game's stands: {e}");
+                LongRod.Log($"Couldn't apply NERA or ERA to the long rod, the game's stands: {e}");
                 End();
             }
         }

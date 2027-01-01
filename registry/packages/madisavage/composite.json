@@ -12,7 +12,7 @@
         "en": "Composite"
     },
     "description": {
-        "en": "Pseudo-composite armour: stack thin plates behind selected faces of a freeform compartment, with set layer count, thickness and gap, in add-ons that alternate so each can have its own material."
+        "en": "Pseudo-composite armour: stack thin plates behind selected faces of a freeform compartment, with set layer count, thickness and gap, in add-ons that alternate so each can have its own material. Its designer window plans a whole stack layer by layer and covers faces with explosive reactive armour tiles."
     },
     "release": {
         "include_prerelease": false,

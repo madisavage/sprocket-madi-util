@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased (since 26.11.15)
+
+All plugins need this release's MadiLib. Vehicles saved with 26.11.15 load as before.
+
+### New
+
+- **Composite designer** (composite): a window, opened from the Composite section, that plans a whole stack layer by layer, each layer with its own material and depth. Besides plates and air gaps there are **Chevron** and **Blinds** layers. It shows a cross-section, the stack's RHA equivalent and its mass, and keeps stacks as presets.
+- **ERA** (rounds, highExplosive, subcaliber): explosive reactive armour. Put an ERA explosive between two steel plates, and a penetrator that sets it off is cut by the plates as they fly apart. HEAT jets take the full effect (**ERA strength**), long rods up to a share of it (**ERA share**, default 0.3) and only from a thick front plate. Each tile works once a battle, then comes off the vehicle. Full-bore shells set tiles off but are unaffected.
+- **Era expansion**: three ERA explosives: Sensitive (1982), Insensitive (1985), Low Collateral (2005). They differ in how much penetration sets them off.
+- **ERA tiles** (composite): in the designer, **Add ERA tile** adds a tile's layers, and **Build tiles** covers the selected faces with whole tiles, following curved plates. **Level rows** keeps rows at one height, and **Chevrons** builds tiles in pairs that meet at a ridge.
+- **Tandem charge** (highExplosive): a HEAT option, from 1985. A precursor charge sets off the first ERA tile in the way, for 10% of the round's penetration (**Tandem cost**).
+- **Repeat window** (madiUtil, default Ctrl+Shift+R): copies the selected parts into a row or grid, flat or following the surface they sit on. One undo removes them all.
+- **Year dropdown** (madiUtil): a setting to turn off the designer's year list and get the game's era dropdown back.
+
+### Changed
+
+- **Composite's Axis** now defaults to **Face normals** (was Y).
+- **NERA**: plates up to 3 mm apart, measured square to the plate, count as touching (was 2 mm along the shot's path).
+- **Logging**: new **Log hit parts** option (rounds), off by default. **Log NERA** (subcaliber) logs ERA tiles too.
+
+### Fixed
+
+- Composite's plates stacked along **Face normals** now line up where faces meet. At corners where one side was split into several faces, they could sit up to twice too deep.
+- HEAT jets keep the right penetration through plates that touch with no gap between them.
+- The designer no longer hangs on the loading screen when the last vehicle's file was deleted (madiUtil).
+- stagedAmmo no longer logs a warning when a gun without a loader is destroyed.
+
 ## 26.11.15 (since 26.11.11)
 
 All plugins now need MadiLib 26.11.15 or later. Vehicles saved with 26.11.11 load as before.

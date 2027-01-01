@@ -224,8 +224,8 @@ namespace StagedAmmo
             {
                 try
                 {
-                    // Unity's null check first: reading GameObject off a destroyed gun throws
-                    if (Orphans[i].Weapon == null || Orphans[i].Weapon.GameObject == null)
+                    // The gun isn't a Unity object, so only its transform tells it's destroyed; reading GameObject then throws
+                    if (Orphans[i].Weapon.transform == null)
                         Orphans.RemoveAt(i);
                     else
                         Update(Orphans[i].Task, null, now);

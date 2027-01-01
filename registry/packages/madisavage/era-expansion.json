@@ -12,7 +12,7 @@
         "en": "Era Expansion"
     },
     "description": {
-        "en": "WILL OVERWRITE CUSTOM ERAS AND TECHNOLOGY. War to modern eras and technology dated by year: Postwar, Early/Mid/Late Cold War, Post-Cold War, Modern and Future eras; gun pressure, engine, drivetrain and traverse tiers pretty well set; and post-war armour materials (ceramics, composites, DU, tungsten). Pairs with madiUtil's year picker. Replaces some of the game's own Eras and Technology files."
+        "en": "WILL OVERWRITE CUSTOM ERAS AND TECHNOLOGY. War to modern eras and technology dated by year: Postwar, Early/Mid/Late Cold War, Post-Cold War, Modern and Future eras; gun pressure, engine, drivetrain and traverse tiers pretty well set; and post-war armour materials (ceramics, composites, DU, tungsten, NERA and ERA). Pairs with madiUtil's year picker. Replaces some of the game's own Eras and Technology files."
     },
     "release": {
         "include_prerelease": false,

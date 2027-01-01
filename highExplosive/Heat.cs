@@ -37,6 +37,9 @@ namespace HighExplosive
         internal static ConfigEntry<float> BreakupCone = null!;
         internal static ConfigEntry<bool> LogHits = null!;
         internal static ConfigEntry<float> NeraStrength = null!;
+        internal static ConfigEntry<float> EraStrength = null!;
+        internal static ConfigEntry<float> TandemCost = null!;
+        internal static ConfigEntry<float> TandemYear = null!;
         internal static ManualLogSource Log = null!;
 
         internal static void Load(ConfigFile config, ManualLogSource log)
@@ -82,9 +85,17 @@ namespace HighExplosive
                 "Times the penetration a HEAT jet loses to NERA. A NERA element is a plate whose material file has e.g. \"nera\": 150 in its properties (the most it takes, in mm), with an optional flyer plate touching its back. "
                 + "That loss goes as sin² of the jet's angle to the plate (none head on, 75% at 60 degrees), its thickness over 10 mm and the room behind it over 30 mm, each capped at 1. 0 turns NERA off.",
                 new AcceptableValueRange<float>(0f, 5f), new Step(0.1f)));
+            EraStrength = config.Bind("HEAT", "ERA strength", 1f, new ConfigDescription(
+                "Times the share of a HEAT jet's penetration an ERA tile takes. A tile is an explosive layer (a material whose file has e.g. \"era\": 40 in its properties) with flyer plates touching it; "
+                + "its share comes from the plates' masses, the explosive's, and the jet's angle. Each tile works once a battle. 0 turns ERA off against jets.",
+                new AcceptableValueRange<float>(0f, 2f), new Step(0.05f)));
+            TandemCost = config.Bind("HEAT", "Tandem cost", 0.1f, new ConfigDescription(
+                "Share of the main charge's penetration a tandem HEAT round gives up for its precursor charge, which sets off the first ERA tile ahead of the main jet.",
+                new AcceptableValueRange<float>(0f, 0.5f), new Step(0.01f)));
             ConfigEntry<float> introduced = MadiLib.Introduced.Bind(config, "HEAT", "HEAT rounds", 1942f);
-            Loadout.Introduce(HeatRound.Type, () => introduced.Value);
-            SettingsTab.AddSection("Rounds", "HEAT", introduced, PeakPenetration, StandoffDrag, StandoffMass, JetDiameter, JetMass, FirstSpall, AirLoss, BreakupFragments, BreakupMass, BreakupCone, NeraStrength, LogHits);
+            TandemYear = MadiLib.Introduced.Bind(config, "HEAT", "tandem HEAT rounds", 1985f, "Tandem introduced");
+            Loadout.Introduce(HeatRound.Type, () => introduced.Value, (owner, id) => YearOf(Round(owner, id), introduced.Value));
+            SettingsTab.AddSection("Rounds", "HEAT", introduced, PeakPenetration, StandoffDrag, StandoffMass, JetDiameter, JetMass, FirstSpall, AirLoss, BreakupFragments, BreakupMass, BreakupCone, NeraStrength, EraStrength, TandemCost, TandemYear, LogHits);
             Impacts.FragmentSimulating += JetBudget.Simulating;
             Impacts.FragmentSimulated += JetBudget.Simulated;
             Impacts.HitSimulated += JetLog.Simulated;
@@ -116,14 +127,31 @@ namespace HighExplosive
         /// <summary><paramref name="round"/>'s mass with its nose, over the game's full-bore shell's.</summary>
         internal static float ShellMass(HeatRound round) => round.Mass * ShapedCharge.Nose(round.Standoff, StandoffMass.Value);
 
-        /// <summary><paramref name="round"/>'s penetration in calibers of its shell.</summary>
-        internal static float Calibers(HeatRound round) => ShapedCharge.Penetration(round.Standoff, round.Cone, PeakPenetration.Value);
+        /// <summary><paramref name="round"/>'s penetration in calibers of its shell: its main charge's, less <see cref="TandemCost"/> if it has a precursor.</summary>
+        internal static float Calibers(HeatRound round)
+        {
+            float calibers = ShapedCharge.Penetration(round.Standoff, round.Cone, PeakPenetration.Value);
+            if (round.Tandem)
+                calibers *= 1f - TandemCost.Value;
+            return calibers;
+        }
+
+        /// <summary>The first year <paramref name="round"/> is available: HEAT's, or the tandem year if it has a precursor.</summary>
+        internal static float YearOf(HeatRound round, float heat)
+        {
+            if (!round.Tandem)
+                return heat;
+            return MathF.Max(heat, TandemYear.Value);
+        }
 
         /// <summary>A HEAT hit: the shell's penetrator becomes its jet, with the round's penetration in calibers at any speed.</summary>
         private static void Hit(ref PenetratorInfo penetrator, CannonBlueprint owner, string id)
         {
             HeatRound round = Round(owner, id);
             Jet(ref penetrator, Calibers(round) * penetrator.Diameter * 1000f, round.Cone);
+            // The precursor goes first and uses up the first ERA tile in the way
+            if (round.Tandem)
+                Rounds.Era.Precursor = true;
         }
 
         /// <summary>
@@ -164,6 +192,9 @@ namespace HighExplosive
         /// <summary>The liner's full angle in degrees; see <see cref="ShapedCharge"/>.</summary>
         public float Cone { get; set; } = ShapedCharge.DefaultCone;
 
+        /// <summary>Whether a small precursor charge goes ahead of the main one, to set off the first ERA tile before the main jet arrives. Missing in older files: false.</summary>
+        public bool Tandem { get; set; }
+
         /// <summary>Penetration in calibers an older round was saved with, before <see cref="Upgrade"/>; null for any other.</summary>
         public float? Penetration { get; set; }
 
@@ -186,7 +217,7 @@ namespace HighExplosive
             CannonBlueprint? gun = cannon.Blueprint;
             if (gun == null)
                 return;
-            RoundFields.Draw(drawer, RoundFields.For(gun, id, HeatRound.Type, () =>
+            (FloatProperty[] Fields, StringProperty[] Readouts) set = RoundFields.For(gun, id, HeatRound.Type, () =>
             {
                 const string description = "Penetration is the jet's, the same at any range.";
                 StringProperty[] readouts =
@@ -211,7 +242,22 @@ namespace HighExplosive
                         "Full angle of the charge's liner in degrees. Narrow makes a deep, thin jet with little spall; wide makes a shallower, fatter jet with much more.",
                         ShapedCharge.MinCone, ShapedCharge.MaxCone, 5f),
                 }, readouts);
-            }));
+            });
+            RoundFields.Draw(drawer, set);
+            bool tandem = Heat.Round(gun, id).Tandem;
+            // Hidden before its year, unless the round already has one
+            if (!tandem && !Introduced.Allowed(Heat.TandemYear.Value))
+                return;
+            drawer.ToggleField("Tandem charge", tandem, (Action<bool>)(value =>
+            {
+                Loadout.Edit<HeatRound>(gun, id, r =>
+                {
+                    r.Upgrade();
+                    r.Tandem = value;
+                });
+                changed();
+                EditorGui.Refresh(set.Readouts);
+            }), $"A small precursor charge ahead of the main one sets off the first ERA tile in the way, so the main jet meets it spent. Costs {Heat.TandemCost.Value:P0} of the main jet's penetration. A second layer of ERA behind the first still works.");
         }
     }
 }

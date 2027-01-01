@@ -1,0 +1,14 @@
+{
+	"v": "0.0",
+	"id": "",
+	"type": "erainsensitive",
+	"date": "1985.01.01",
+	"properties": {
+		"rhaFactor": 0.12,
+		"hardness": 0.05,
+		"costMultiplier": 4,
+		"spallFactor": 0.61,
+		"density": 1600,
+		"era": 40
+	}
+}

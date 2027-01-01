@@ -91,6 +91,22 @@ namespace Rounds
             return (points.ToArray(), tris.ToArray(), objects.ToArray(), bad);
         }
 
+        /// <summary>Every triangle a ray from <paramref name="origin"/> along <paramref name="direction"/> crosses ahead of it, nearest first: how far along (m), and the triangle's number.</summary>
+        public static List<(float Distance, int Triangle)> Crossings(Vector3[] points, int[] triangles, Vector3 origin, Vector3 direction)
+        {
+            Vector3 d = Vector3.Normalize(direction);
+            var crossings = new List<(float Distance, int Triangle)>();
+            for (int i = 0; i + 2 < triangles.Length; i += 3)
+            {
+                float? t = Cross(points, triangles, i, origin, d);
+                if (t == null || t.Value <= 0f)
+                    continue;
+                crossings.Add((t.Value, i / 3));
+            }
+            crossings.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+            return crossings;
+        }
+
         /// <summary>How far a ray from <paramref name="origin"/> along <paramref name="direction"/> goes before it crosses a triangle, past 0.1 mm; infinity if it never does.</summary>
         public static float Distance(Vector3[] points, int[] triangles, Vector3 origin, Vector3 direction)
         {
@@ -134,22 +150,51 @@ namespace Rounds
         /// </summary>
         public static Vector3? Face(Vector3[] points, int[] triangles, Vector3 origin, Vector3 direction, float distance)
         {
+            int found = Triangle(points, triangles, origin, direction, distance);
+            if (found < 0)
+                return null;
+            Vector3 a = points[triangles[3 * found]];
+            return Vector3.Normalize(Vector3.Cross(points[triangles[3 * found + 1]] - a, points[triangles[3 * found + 2]] - a));
+        }
+
+        /// <summary>
+        /// As <see cref="Face"/>, but the triangle's number (its index in <paramref name="triangles"/> over 3, which
+        /// indexes <see cref="Read"/>'s objects); -1 if none.
+        /// </summary>
+        public static int Triangle(Vector3[] points, int[] triangles, Vector3 origin, Vector3 direction, float distance) =>
+            Triangle(points, triangles, origin, direction, distance, _ => true);
+
+        /// <summary>
+        /// As <see cref="Triangle(Vector3[], int[], Vector3, Vector3, float)"/>, preferring triangles
+        /// <paramref name="preferred"/> accepts: where two plates touch, the ray ends on both the one plate's back
+        /// face and the next one's front face, and only one of them is the plate wanted.
+        /// </summary>
+        public static int Triangle(Vector3[] points, int[] triangles, Vector3 origin, Vector3 direction, float distance, Func<int, bool> preferred)
+        {
+            int best = Nearest(points, triangles, origin, direction, distance, preferred);
+            if (best >= 0)
+                return best;
+            return Nearest(points, triangles, origin, direction, distance, _ => true);
+        }
+
+        private static int Nearest(Vector3[] points, int[] triangles, Vector3 origin, Vector3 direction, float distance, Func<int, bool> accepted)
+        {
             Vector3 d = Vector3.Normalize(direction);
             float best = Math.Max(0.001f, 0.02f * distance);
-            Vector3? normal = null;
+            int found = -1;
             for (int i = 0; i + 2 < triangles.Length; i += 3)
             {
                 float? t = Cross(points, triangles, i, origin, d);
                 if (t == null)
                     continue;
-                if (MathF.Abs(t.Value - distance) <= best)
-                {
-                    best = MathF.Abs(t.Value - distance);
-                    Vector3 a = points[triangles[i]];
-                    normal = Vector3.Normalize(Vector3.Cross(points[triangles[i + 1]] - a, points[triangles[i + 2]] - a));
-                }
+                if (MathF.Abs(t.Value - distance) > best)
+                    continue;
+                if (!accepted(i / 3))
+                    continue;
+                best = MathF.Abs(t.Value - distance);
+                found = i / 3;
             }
-            return normal;
+            return found;
         }
     }
 }

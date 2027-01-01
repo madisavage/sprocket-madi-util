@@ -12,7 +12,7 @@
         "en": "madiUtil"
     },
     "description": {
-        "en": "Vehicle designer sliders for crew seat base efficiency and laying drive torque, plus a Ctrl+S save keybind."
+        "en": "Vehicle designer sliders for crew seat base efficiency and laying drive torque, plus a Ctrl+S save keybind and a window that repeats the selected parts in a row or grid."
     },
     "release": {
         "include_prerelease": false,

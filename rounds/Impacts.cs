@@ -108,6 +108,15 @@ namespace Rounds
         public static PenetratorInfo Struck => StruckHolder.Value;
 
         /// <summary>
+        /// The current hit's penetrator as its simulation runs, after its
+        /// round's hit handler changed it; valid during the hit.
+        /// </summary>
+        public static PenetratorInfo Penetrating => StruckHolder.Penetrating;
+
+        /// <summary>Whether the current hit is one of the armour view's simulated shots, not a combat hit; valid during the hit, <see cref="HitEnded"/> included.</summary>
+        public static bool ViewHit;
+
+        /// <summary>
         /// The game's ID of the shell making the current hit, or -1 if the hit
         /// isn't a shell's; valid during the hit, to compare with <see cref="PlayerFired"/>.
         /// </summary>
@@ -268,6 +277,7 @@ namespace Rounds
     internal static class StruckHolder
     {
         internal static PenetratorInfo Value;
+        internal static PenetratorInfo Penetrating;
     }
 
     /// <summary>
@@ -293,6 +303,7 @@ namespace Rounds
                 return;
             Impacts.Hitting = true;
             StruckHolder.Value = __0;
+            Impacts.ViewHit = Impacts.Simulating;
             if (Impacts.Simulating)
             {
                 Impacts.Simulating = false;
@@ -315,6 +326,7 @@ namespace Rounds
                     }
                 }
             }
+            StruckHolder.Penetrating = __0;
         }
 
         // A finalizer, not a postfix, so a throwing hit still ends; otherwise every later hit is skipped
@@ -338,6 +350,7 @@ namespace Rounds
                 Impacts.LineOfSight = false;
                 SpallDetour.HasTemplate = false;
                 Impacts.RaiseHitEnded();
+                Impacts.ViewHit = false;
             }
             return __exception;
         }

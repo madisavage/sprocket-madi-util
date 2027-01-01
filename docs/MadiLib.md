@@ -69,6 +69,18 @@ The function is called every GUI frame. Return null or empty to hide the panel. 
 
 `Hud.AddPanel((left, bottom) => ...)` adds a panel that draws itself with IMGUI (`GUI.Box`, `GUI.Label`, ...), upward from its bottom-left corner in screen pixels. It returns its height, or 0 to hide it. Panels only draw on the Repaint pass.
 
+## Frames
+
+`Frames.Add(action)` calls `action` once every frame, in or out of battle, for work with no game method to patch. A handler that throws is removed and the error logged. Keep it cheap, and wrap it in `Profile.Measure`. `Frames.Later(frames, action)` calls `action` once, that many frames from now, for work that has to wait for the game to catch up (copying a part whose mesh was just changed: the game applies a changed mesh a frame or more later).
+
+```csharp
+Frames.Add(() =>
+{
+    using var _ = Profile.Measure("rounds: keep spent ERA hidden");
+    KeepHidden();
+});
+```
+
 ## HudDraw
 
 Drawing helpers for drawn panels, so every plugin's panel looks the same. `GUI.DrawTexture` is stripped from the game, so these draw through label styles.
@@ -277,6 +289,15 @@ if (next != null)
     Quaternion turn = SurfaceFrame.Turn(start, next.Value);
     Vector3 copyCentre = next.Value.Point + Vector3.Transform(tileCentre - start.Point, turn);
 }
+```
+
+## Repeater
+
+Repeats parts in the designer as a row or grid with the game's own Duplicate, as madiUtil's Repeat window does; composite's tile builder uses `Place`. The settings are static fields that last the session: `Count1`, `Count2` (floats, as sliders edit them), `Spacing1`, `Spacing2` (mm), `Axis1`, `Axis2` (the first part's right 0, up 1, forward 2), `Instance` and `Follow`. `Repeater.Selected(editor)` is the designer's selected parts. `Repeater.Run(editor, parts)` copies `parts` into the grid those settings describe, along the first part's own axes, following the parts' parent plate surface if `Follow` is on; it raises the undo history's limit so the whole grid undoes in one step, and returns what happened for the player. It throws `InvalidOperationException` when an axis can't be laid on the surface. `Repeater.Place(editor, parts, placements, group, instance)` copies `parts` in undo group `group` (-1 for a new one) to any list of placements, each a rigid move `(Turn, Shift)` in the parent's space (see `SurfaceFrame.Turn`), and returns how many parts it made. `RepeatGrid.Offsets` and `RepeatGrid.OnSurface` are the pure grid maths.
+
+```csharp
+VehicleEditor editor = designer.Editor;
+string result = Repeater.Run(editor, Repeater.Selected(editor));
 ```
 
 ## Native

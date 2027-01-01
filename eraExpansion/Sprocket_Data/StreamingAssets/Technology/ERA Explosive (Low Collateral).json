@@ -1,0 +1,14 @@
+{
+	"v": "0.0",
+	"id": "",
+	"type": "eralowcollateral",
+	"date": "2005.01.01",
+	"properties": {
+		"rhaFactor": 0.12,
+		"hardness": 0.05,
+		"costMultiplier": 6,
+		"spallFactor": 0.62,
+		"density": 1600,
+		"era": 80
+	}
+}

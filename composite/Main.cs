@@ -22,6 +22,7 @@ using Sprocket.Vehicles.Operations;
 using Sprocket.Vehicles.PlateStructures;
 using Sprocket.Vehicles.PlateStructures.Design;
 using UnityAction = UnityCoreModule::UnityEngine.Events.UnityAction;
+using Matrix4x4 = System.Numerics.Matrix4x4;
 using Vector3 = System.Numerics.Vector3;
 
 namespace Composite
@@ -63,7 +64,7 @@ namespace Composite
         private static float addons = 1f;
         internal static bool inward = true;
         // Index into axisNames; 0 stacks along the face normals.
-        internal static int axis = 2;
+        internal static int axis = 0;
         internal static readonly string[] axisNames = { "Face normals", "X", "Y", "Z" };
 
         private static FloatProperty? layersProperty, thicknessProperty, gapProperty, addonsProperty;
@@ -312,8 +313,8 @@ namespace Composite
         /// the original; spacing copies one thickness plus the gap apart then
         /// leaves the gap between plates whichever side they thicken to.
         /// Without <paramref name="axis"/>, vertices move along their selected
-        /// faces' mean normal, lengthened so flat faces keep their spacing at
-        /// shared corners. With it, every vertex moves along the axis, toward
+        /// faces' normals so that every face keeps its spacing at shared
+        /// corners (see <see cref="Corner"/>). With it, every vertex moves along the axis, toward
         /// the side its faces face (so mirrored halves move apart), lengthened
         /// so the mean face keeps its spacing.
         /// </remarks>
@@ -338,8 +339,44 @@ namespace Composite
                 Vector3 a = axis.Value;
                 return a * MathF.Sign(Vector3.Dot(a, mean)) / along;
             }
-            // just a random cap maximum here, no rime or reason and this is evil
-            return mean / MathF.Max(usable.Min(n => Vector3.Dot(mean, n)), 0.25f);
+            return Corner(usable, mean);
+        }
+
+        // Longest a corner moves per metre of depth; two faces folded almost flat onto each other would send it off to nowhere
+        private const float MaxReach = 4f;
+
+        /// <summary>
+        /// The move that takes a corner 1 m square to every face meeting there (direction · normal = 1 for each), so
+        /// their plates all sit at the same depth. It starts from the faces' mean normal and corrects it by least squares:
+        /// a mean alone leans toward a side split into several faces, as each counts again. Up to three different
+        /// planes are met exactly, more as nearly as one point can.
+        /// </summary>
+        private static Vector3 Corner(List<Vector3> normals, Vector3 mean)
+        {
+            // Holds the correction still in directions the faces say nothing about, such as along a fold
+            const float Hold = 1e-4f;
+            var sums = new Matrix4x4(Hold, 0f, 0f, 0f, 0f, Hold, 0f, 0f, 0f, 0f, Hold, 0f, 0f, 0f, 0f, 1f);
+            Vector3 missing = Vector3.Zero;
+            foreach (Vector3 normal in normals)
+            {
+                Vector3 n = Vector3.Normalize(normal);
+                sums.M11 += n.X * n.X;
+                sums.M12 += n.X * n.Y;
+                sums.M13 += n.X * n.Z;
+                sums.M21 += n.Y * n.X;
+                sums.M22 += n.Y * n.Y;
+                sums.M23 += n.Y * n.Z;
+                sums.M31 += n.Z * n.X;
+                sums.M32 += n.Z * n.Y;
+                sums.M33 += n.Z * n.Z;
+                missing += n * (1f - Vector3.Dot(n, mean));
+            }
+            if (!Matrix4x4.Invert(sums, out Matrix4x4 solve))
+                return mean;
+            Vector3 direction = mean + Vector3.Transform(missing, solve);
+            if (direction.Length() > MaxReach)
+                direction = Vector3.Normalize(direction) * MaxReach;
+            return direction;
         }
 
         internal static bool Usable(Vector3 v) =>

@@ -12,7 +12,7 @@
         "en": "High Explosive"
     },
     "description": {
-        "en": "Adds an HE round type to Rounds: a full-bore shell of any mass whose penetration depends on shell mass alone and whose hits spall catastrophically, in heavier fragments. Optionally carries the game's own explosive. Also adds a HEAT round type, whose jet penetrates a set number of calibers at any range, and an APHE round type that bursts into spall forward and back a set fuze delay past the first plate, more filler making more, lighter, faster fragments."
+        "en": "Adds an HE round type to Rounds: a full-bore shell of any mass whose penetration depends on shell mass alone and whose hits spall catastrophically, in heavier fragments. Optionally carries the game's own explosive. Also adds a HEAT round type, whose jet penetrates a set number of calibers at any range (with an optional tandem charge against ERA), and an APHE round type that bursts into spall forward and back a set fuze delay past the first plate, more filler making more, lighter, faster fragments."
     },
     "release": {
         "include_prerelease": false,

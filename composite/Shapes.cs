@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
+using MadiLib;
 
 namespace Composite
 {
@@ -53,6 +55,294 @@ namespace Composite
     {
         // Clipped pieces smaller than this (m²) are left out
         private const float MinArea = 1e-6f;
+
+        /// <summary>
+        /// The selected faces as a surface (in mesh space), and their centre on it: the normal on the faces' own
+        /// side, heading along the fold line laid flat on them (or across it, if the fold line runs out of them).
+        /// </summary>
+        /// <exception cref="InvalidOperationException">There are no faces, or nothing can be laid on them.</exception>
+        internal static (Surface Surface, SurfaceFrame Centre) TileFrame(Selection selection)
+        {
+            if (selection.Faces.Count == 0)
+                throw new InvalidOperationException("Select the faces to tile first.");
+            var index = new Dictionary<int, int>();
+            var points = new List<Vector3>();
+            foreach ((int v, Vector3 p) in selection.Positions)
+            {
+                index[v] = points.Count;
+                points.Add(p);
+            }
+            var polygons = new List<int[]>();
+            Vector3 middle = Vector3.Zero;
+            Vector3 facing = Vector3.Zero;
+            foreach ((int _, int[] vertices, Vector3 normal) in selection.Faces)
+            {
+                polygons.Add(vertices.Select(v => index[v]).ToArray());
+                Vector3 centre = Vector3.Zero;
+                foreach (int v in vertices)
+                    centre += selection.Positions[v];
+                middle += centre / vertices.Length;
+                facing += normal;
+            }
+            middle /= selection.Faces.Count;
+            Surface surface = Surface.FromPolygons(points, polygons);
+            SurfaceFrame? on = surface.Anchor(middle, selection.Fold);
+            if (on == null)
+                on = surface.Anchor(middle, Vector3.Cross(selection.Fold, facing));
+            if (on == null)
+                throw new InvalidOperationException("Tiles can't be laid on these faces.");
+            Vector3 n = on.Value.Normal;
+            // The faces' own side, not whichever the surface found
+            if (Vector3.Dot(n, facing) < 0f)
+                n = -n;
+            return (surface, new SurfaceFrame(on.Value.Point, n, on.Value.Forward));
+        }
+
+        /// <summary>
+        /// Every place a whole tile of <paramref name="width"/> by <paramref name="height"/> mm fits on
+        /// <paramref name="surface"/>, <paramref name="gap"/> mm apart: rows up and down from
+        /// <paramref name="centre"/> along the surface, then tiles either way along each row. A tile fits when a
+        /// walk from its middle to each corner stays on the surface. Each frame is a tile's middle, heading along its width.
+        /// The one at the centre comes first, if it fits. A tile that would overlap one already placed is left out.
+        /// With <paramref name="up"/>, each row stays at one height and every tile's width runs level, whatever the centre's
+        /// heading: on a tapered turret the straightest line dips away instead. Neighbours then lean apart, <paramref name="gap"/>
+        /// at the narrowest. On faces lying nearly flat, level says nothing, and <paramref name="up"/> is ignored.
+        /// </summary>
+        internal static List<SurfaceFrame> Fill(Surface surface, SurfaceFrame centre, float width, float height, float gap, float step, Vector3? up = null)
+        {
+            // Within about 11 degrees of flat
+            if (up != null && MathF.Abs(Vector3.Dot(up.Value, centre.Normal)) > 0.98f)
+                up = null;
+            if (up != null)
+                centre = Level(centre, up.Value);
+            float across = (width + gap) / 1000f;
+            float upward = (height + gap) / 1000f;
+            float halfWidth = width / 2000f;
+            float halfHeight = height / 2000f;
+            var fits = new List<SurfaceFrame>();
+            var upFrame = new SurfaceFrame(centre.Point, centre.Normal, Vector3.Cross(centre.Normal, centre.Forward));
+            foreach ((SurfaceFrame start, SurfaceFrame row) in Line(upFrame, upward, at => surface.Walk(at, upward, step)))
+            {
+                // The row's heading turns as the walk up the rows did
+                Vector3 heading = Vector3.Transform(centre.Forward, SurfaceFrame.Turn(start, row));
+                var first = new SurfaceFrame(row.Point, row.Normal, heading);
+                Func<SurfaceFrame, SurfaceFrame?> next = at => surface.Walk(at, across, step);
+                if (up != null)
+                {
+                    first = Level(first, up.Value);
+                    next = at => LevelNext(surface, at, up.Value, halfWidth, halfHeight, gap / 1000f, step);
+                }
+                foreach ((SurfaceFrame _, SurfaceFrame tile) in Line(first, across, next))
+                {
+                    // Heading along the width, whichever way the walk went
+                    Vector3 forward = tile.Forward;
+                    if (Vector3.Dot(forward, heading) < 0f)
+                        forward = -forward;
+                    var along = new SurfaceFrame(tile.Point, tile.Normal, forward);
+                    // Rows draw together on a dome, and a row round a whole turret meets itself
+                    bool free = !fits.Any(other => Overlap(other, along, halfWidth, halfHeight));
+                    if (free && Fits(surface, along, halfWidth, halfHeight, step))
+                        fits.Add(along);
+                    // A runaway grid on a huge selection
+                    if (fits.Count >= MaxTiles)
+                        return fits;
+                }
+            }
+            return fits;
+        }
+
+        // The most tiles one fill makes
+        private const int MaxTiles = 2000;
+
+        // Places about 'spacing' apart from 'start', each found from the last with 'step', both ways, start first; each with the frame its walk began from
+        private static List<(SurfaceFrame Start, SurfaceFrame At)> Line(SurfaceFrame start, float spacing, Func<SurfaceFrame, SurfaceFrame?> step)
+        {
+            var line = new List<(SurfaceFrame Start, SurfaceFrame At)> { (start, start) };
+            foreach (float way in new[] { 1f, -1f })
+            {
+                var from = new SurfaceFrame(start.Point, start.Normal, start.Forward * way);
+                SurfaceFrame at = from;
+                for (int k = 0; k < MaxTiles; k++)
+                {
+                    SurfaceFrame? next = step(at);
+                    if (next == null)
+                        break;
+                    at = next.Value;
+                    // Back where it started: all the way round a turret
+                    if (k >= 2 && Vector3.Distance(at.Point, start.Point) < 0.75f * spacing)
+                        break;
+                    line.Add((from, at));
+                }
+            }
+            return line;
+        }
+
+        // The frame with its heading level (square to 'up'), whichever way along is nearer the heading it had
+        private static SurfaceFrame Level(SurfaceFrame at, Vector3 up)
+        {
+            Vector3 level = Vector3.Cross(up, at.Normal);
+            if (Vector3.Dot(level, at.Forward) < 0f)
+                level = -level;
+            return new SurfaceFrame(at.Point, at.Normal, level);
+        }
+
+        // Walks along the surface at one height; null where it ends or lies flat
+        private static SurfaceFrame? LevelWalk(Surface surface, SurfaceFrame start, Vector3 up, float distance, float step)
+        {
+            SurfaceFrame at = start;
+            float walked = 0f;
+            while (walked < distance - 1e-6f)
+            {
+                float length = Math.Min(step, distance - walked);
+                SurfaceFrame? next = surface.Walk(at, length, length);
+                if (next == null)
+                    return null;
+                walked += length;
+                SurfaceFrame level = Level(next.Value, up);
+                if (level.Forward == Vector3.Zero)
+                    return null;
+                // Stepping over a fold drops a little; put back up the face, or a row sinks as it goes round
+                Vector3 climb = Surface.Along(up, level.Normal);
+                float dropped = Vector3.Dot(start.Point - level.Point, up);
+                at = new SurfaceFrame(level.Point + climb * (dropped / Vector3.Dot(climb, up)), level.Normal, level.Forward);
+            }
+            return at;
+        }
+
+        // The next tile along a level row: a width and a gap on, then further until the leaning sides are the gap apart at the narrowest
+        private static SurfaceFrame? LevelNext(Surface surface, SurfaceFrame from, Vector3 up, float halfWidth, float halfHeight, float gap, float step)
+        {
+            const float Nudge = 0.001f;
+            float across = 2f * halfWidth + gap;
+            SurfaceFrame? at = LevelWalk(surface, from, up, across, step);
+            for (float extra = 0f; at != null && extra < across; extra += Nudge)
+            {
+                if (!Overlap(from, at.Value, halfWidth + gap / 2f, halfHeight))
+                    break;
+                at = LevelWalk(surface, at.Value, up, Nudge, Nudge);
+            }
+            return at;
+        }
+
+        // Whether two tiles overlap, seen along either one's normal: no direction of their sides has a gap between them.
+        // Tilted tiles can pass over each other as flat plates and still meet once they have thickness, so height is left out
+        private static bool Overlap(SurfaceFrame a, SurfaceFrame b, float halfWidth, float halfHeight)
+        {
+            // Touching tiles (a gap of 0) are rounding apart
+            const float Rounding = 0.0005f;
+            // Opposite sides of a turret
+            if (Vector3.Dot(a.Normal, b.Normal) < 0f)
+                return false;
+            Vector3 upA = Vector3.Cross(a.Normal, a.Forward);
+            Vector3 upB = Vector3.Cross(b.Normal, b.Forward);
+            Vector3 between = b.Point - a.Point;
+            foreach (Vector3 axis in new[] { a.Forward, upA, b.Forward, upB })
+            {
+                float reach = halfWidth * (MathF.Abs(Vector3.Dot(a.Forward, axis)) + MathF.Abs(Vector3.Dot(b.Forward, axis)));
+                reach += halfHeight * (MathF.Abs(Vector3.Dot(upA, axis)) + MathF.Abs(Vector3.Dot(upB, axis)));
+                if (MathF.Abs(Vector3.Dot(between, axis)) > reach - Rounding)
+                    return false;
+            }
+            return true;
+        }
+
+        // Whether each corner of a tile, walked to from its middle, is on the surface
+        private static bool Fits(Surface surface, SurfaceFrame middle, float halfWidth, float halfHeight, float step)
+        {
+            foreach (float side in new[] { 1f, -1f })
+            {
+                SurfaceFrame? edge = surface.Walk(new SurfaceFrame(middle.Point, middle.Normal, middle.Forward * side), halfWidth, step);
+                if (edge == null)
+                    return false;
+                Vector3 along = edge.Value.Forward * side;
+                Vector3 up = Vector3.Cross(edge.Value.Normal, along);
+                foreach (float end in new[] { 1f, -1f })
+                {
+                    if (surface.Walk(new SurfaceFrame(edge.Value.Point, edge.Value.Normal, up * end), halfHeight, step) == null)
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// How far a chevron of two tiles <paramref name="height"/> mm high and <paramref name="depth"/> mm deep reaches along
+        /// the surface above and below its ridge, in mm. Each leans its angle (degrees) back from the surface.
+        /// </summary>
+        internal static (float Above, float Below) ChevronReach(float height, float depth, float upper, float lower)
+        {
+            return (Reach(height, depth, upper), Reach(height, depth, lower));
+        }
+
+        // A leaning tile's run along the surface, and what its thickness adds at the back edge
+        private static float Reach(float height, float depth, float angle)
+        {
+            float lean = angle * MathF.PI / 180f;
+            return height * MathF.Cos(lean) + depth * MathF.Sin(lean);
+        }
+
+        /// <summary>
+        /// Every place in <paramref name="places"/> turned into two tiles meeting at a ridge that points away from the
+        /// surface, as on Soviet turret cheeks: one leaning back up from it by <paramref name="upper"/> degrees, one back
+        /// down by <paramref name="lower"/>. The steeper one's back edge rests on the surface, and the pair is centred on
+        /// its place. The upper and lower tile of a place come one after the other.
+        /// </summary>
+        internal static List<SurfaceFrame> Chevrons(List<SurfaceFrame> places, float height, float depth, float upper, float lower)
+        {
+            (float above, float below) = ChevronReach(height, depth, upper, lower);
+            float steepest = MathF.Max(upper, lower) * MathF.PI / 180f;
+            float ridgeHeight = height / 1000f * MathF.Sin(steepest);
+            var tiles = new List<SurfaceFrame>();
+            foreach (SurfaceFrame place in places)
+            {
+                Vector3 up = Vector3.Cross(place.Normal, place.Forward);
+                Vector3 ridge = place.Point + place.Normal * ridgeHeight + up * ((below - above) / 2000f);
+                tiles.Add(Leaning(place, ridge, up, height, upper));
+                tiles.Add(Leaning(place, ridge, -up, height, lower));
+            }
+            return tiles;
+        }
+
+        // A tile running from 'ridge' back toward the surface, 'away' along it
+        private static SurfaceFrame Leaning(SurfaceFrame place, Vector3 ridge, Vector3 away, float height, float angle)
+        {
+            float lean = angle * MathF.PI / 180f;
+            Vector3 back = away * MathF.Cos(lean) - place.Normal * MathF.Sin(lean);
+            Vector3 facing = place.Normal * MathF.Cos(lean) + away * MathF.Sin(lean);
+            return new SurfaceFrame(ridge + back * (height / 2000f), facing, place.Forward);
+        }
+
+        /// <summary>
+        /// One tile of <paramref name="width"/> by <paramref name="height"/> mm at <paramref name="at"/>, as a selection
+        /// of its own: a flat rectangle, its width along the frame's heading. It stacks to <paramref name="selection"/>'s
+        /// side, always square to the surface whatever the stacking axis (along an axis, a slope would slide each layer
+        /// up or down past the last), and numbers its corners from <paramref name="firstVertex"/>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The size isn't positive.</exception>
+        internal static Selection TileAt(Selection selection, SurfaceFrame at, float width, float height, int firstVertex)
+        {
+            if (width <= 0f || height <= 0f)
+                throw new InvalidOperationException("The tile needs a width and height above 0.");
+            Vector3 across = at.Forward;
+            Vector3 up = Vector3.Cross(at.Normal, across);
+            Vector3 w = across * (width / 2000f);
+            Vector3 h = up * (height / 2000f);
+
+            var tile = new Selection { Sign = selection.Sign, Fold = selection.Fold };
+            // Counter-clockwise seen from the normal, as the faces are wound
+            Vector3[] corners = { at.Point - w - h, at.Point + w - h, at.Point + w + h, at.Point - w + h };
+            int[] loop = new int[4];
+            for (int c = 0; c < 4; c++)
+            {
+                loop[c] = firstVertex + c;
+                tile.Positions[loop[c]] = corners[c];
+                tile.VertexDirections[loop[c]] = at.Normal;
+            }
+            // No source face: a hull face's thicken modes could slant the plates
+            tile.Faces.Add((-1, loop, at.Normal));
+            tile.FaceDirections.Add(at.Normal);
+            return tile;
+        }
 
         /// <summary>
         /// A copy of the selected faces moved <paramref name="offset"/> mm,

@@ -47,7 +47,8 @@ namespace Rounds
             ShowIndicator = Config.Bind("Display", "Show indicator", true, "Show the ammo bar: each of your guns' rounds with shells left, its loaded round and its next.");
             LogShells = Config.Bind("Debug", "Log shells", false, "Logs every shell taken from or put in a rack with rounds, which round it was and why, to BepInEx/LogOutput.log.");
             LogAi = Config.Bind("Debug", "Log AI", false, "Logs the AI's decisions to BepInEx/LogOutput.log: each round pick with every round's penetration, speed and shells left, and, with guidedMunitions, its guided shots and why their guidance ends.");
-            SettingsTab.AddSection("Rounds", "Rounds", ShowIndicator, LogShells, LogAi);
+            HitParts.Load(Config);
+            SettingsTab.AddSection("Rounds", "Rounds", ShowIndicator, LogShells, LogAi, HitParts.Log);
             Keybinds.Register(this, "Rounds", "Select gun", "B", Tracker.SelectGun);
             for (int n = 1; n <= 9; n++)
             {
@@ -58,7 +59,9 @@ namespace Rounds
                 Loadout.Register("ap", "AP", (_, _, _, _) => { }, icon: icon,
                     penetration: (owner, _, speed) => Impacts.DeMarre(owner.Caliber, ShellProperties.GetProjectileMass(owner.Caliber), speed, owner.PenetratorConstant));
             Hud.AddPanel(AmmoBar.Draw);
+            Plates.Load();
             Nera.Load();
+            Era.Load();
             var harmony = new Harmony("madi.rounds");
             harmony.PatchAll();
             DynamicSight.Patch(harmony);

@@ -123,10 +123,22 @@ namespace HighExplosive
 
                 // Out of a plate: the jet, or the plate's spall
                 FragmentInfo gap = Fragments.Get(simulation, parent.Parent);
-                float budget = gap.Penetration(k);
+                float budget;
+                float arriving;
+                if ((gap.Flags & PenetrationFragmentFlag.InMaterial) != 0)
+                {
+                    // Straight from another plate, no gap between: the jet arrives as it left that plate, which this hook set on 'parent'
+                    gap = parent;
+                    budget = gap.Penetration(k);
+                    arriving = budget;
+                }
+                else
+                {
+                    budget = gap.Penetration(k);
+                    arriving = Arriving(__0, parent.Parent, gap);
+                }
                 if (budget <= 0f)
                     return;
-                float arriving = Arriving(__0, parent.Parent, gap);
                 float rha = __0.materials[parent.Material].rhaFactor;
                 float taken = parent.Travel * 1000f * rha;
                 float left = arriving - taken;
@@ -138,6 +150,18 @@ namespace HighExplosive
                         Stopped++;
                     }
                     return;
+                }
+                // An ERA tile the jet leaves takes its share of what's left
+                if (left > 0f && Heat.EraStrength.Value > 0f)
+                {
+                    Rounds.EraTile? tile = Rounds.Era.React(__0, fragment.Parent, __1, left, Heat.LogHits.Value ? line => Heat.Log.LogInfo("HEAT " + line) : null);
+                    if (tile != null)
+                    {
+                        float cut = Math.Min(Heat.EraStrength.Value * Rounds.EraModel.JetCut(tile.Value), 1f);
+                        if (Heat.LogHits.Value)
+                            Heat.Log.LogInfo($"HEAT ERA tile takes {cut:P0} of {left:0} mm");
+                        left *= 1f - cut;
+                    }
                 }
                 if (left <= 0f)
                     Stop(simulation, __1, true);

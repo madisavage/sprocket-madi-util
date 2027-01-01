@@ -315,7 +315,7 @@ namespace MadiLib
 
     /// <summary>
     /// Component added to the plugin's object to call <see cref="Keybinds.Poll"/>
-    /// and <see cref="EditorGui.EndHeaderDrag"/> every frame, and rebuilds <see cref="Window"/>s.
+    /// and <see cref="EditorGui.EndHeaderDrag"/> every frame, rebuilds <see cref="Window"/>s, and runs <see cref="Frames"/>.
     /// </summary>
     internal sealed class KeybindPoller : MonoBehaviour
     {
@@ -327,6 +327,7 @@ namespace MadiLib
             Keybinds.Poll();
             EditorGui.EndHeaderDrag();
             Window.Update();
+            Frames.Run();
         }
     }
 }
